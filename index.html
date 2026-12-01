@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sales Insights Dashboard</title>
+  <meta name="description" content="Private, in-browser sales performance dashboard: by region, rep and product, with an automatic executive summary." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23257de0'/%3E%3Crect x='5' y='12' width='3' height='7' rx='1' fill='white'/%3E%3Crect x='10.5' y='8' width='3' height='11' rx='1' fill='white'/%3E%3Crect x='16' y='5' width='3' height='14' rx='1' fill='white'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css?v=1" />
+</head>
+<body>
+  <div class="viz-root">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="12" width="4" height="9" rx="1.5"/><rect x="10" y="7" width="4" height="14" rx="1.5"/><rect x="17" y="3" width="4" height="18" rx="1.5"/></svg>
+        </div>
+        <div>
+          <h1>Sales Insights</h1>
+          <p class="sub" id="dataset-label">Monthly performance review</p>
+        </div>
+      </div>
+      <div class="privacy" title="Your spreadsheet is read by this page only. It is never uploaded to a server.">
+        <span aria-hidden="true">🔒</span> Private: data stays in your browser
+      </div>
+      <div class="actions">
+        <label class="btn primary" for="file-input">⬆ Upload spreadsheet</label>
+        <input type="file" id="file-input" accept=".csv,.xlsx,.xls,.tsv,.txt" hidden />
+        <button class="btn" data-action="sample">Try sample data</button>
+        <div class="menu-wrap needs-data">
+          <button class="btn" data-action="share-menu" aria-haspopup="true" aria-expanded="false">Share ▾</button>
+          <div class="menu" id="share-menu" role="menu">
+            <button role="menuitem" data-action="print">🖨 Print / Save as PDF</button>
+            <button role="menuitem" data-action="download-md">⬇ Download summary (.md)</button>
+            <button role="menuitem" data-action="copy-summary">📋 Copy executive summary</button>
+            <button role="menuitem" data-action="copy-ai">✨ Copy AI prompt (totals only)</button>
+            <button role="menuitem" data-action="copy-link">🔗 Copy dashboard link</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ============ EMPTY STATE ============ -->
+    <main id="empty" class="empty">
+      <div class="drop" id="drop">
+        <div class="drop-icon" aria-hidden="true">📊</div>
+        <h2>Drop your deals spreadsheet here</h2>
+        <p>CSV or Excel. It's read right here in your browser, and <b>nothing is uploaded</b>.</p>
+        <div class="drop-buttons">
+          <label class="btn primary" for="file-input">Choose a file</label>
+          <button class="btn" data-action="sample">Try sample data</button>
+        </div>
+        <details class="columns-help">
+          <summary>What columns does it need?</summary>
+          <table>
+            <thead><tr><th>Field</th><th>Example headers that work</th><th></th></tr></thead>
+            <tbody>
+              <tr><td>Close date</td><td>close_date, date, order_date</td><td>required</td></tr>
+              <tr><td>Region</td><td>region, territory, market</td><td>required</td></tr>
+              <tr><td>Sales rep</td><td>sales_rep, rep, owner, salesperson</td><td>required</td></tr>
+              <tr><td>Product</td><td>product, plan, item</td><td>required</td></tr>
+              <tr><td>Amount</td><td>amount, revenue, deal_value</td><td>required</td></tr>
+              <tr><td>Status</td><td>status, stage (Won / Lost)</td><td>optional, needed for win rate</td></tr>
+              <tr><td>Quota</td><td>rep_monthly_quota, quota, target</td><td>optional, for "% of quota"</td></tr>
+            </tbody>
+          </table>
+          <p><a href="sample-data/sales_deals_sample.csv" download>Download the sample file</a> to see the format.</p>
+        </details>
+        <p class="error" id="error" role="alert"></p>
+      </div>
+    </main>
+
+    <!-- ============ DASHBOARD ============ -->
+    <main id="dash" class="dash" hidden>
+      <!-- filters: one row above the charts -->
+      <section class="filters" aria-label="Filters">
+        <label class="field">
+          <span>Period</span>
+          <select id="period"></select>
+        </label>
+        <div class="field">
+          <span>Metric</span>
+          <div class="seg" role="radiogroup" aria-label="Metric" id="metric-seg">
+            <button role="radio" data-metric="revenue" aria-checked="true">Revenue</button>
+            <button role="radio" data-metric="deals" aria-checked="false">Deals closed</button>
+            <button role="radio" data-metric="avg" aria-checked="false">Avg deal size</button>
+            <button role="radio" data-metric="winrate" aria-checked="false">Win rate</button>
+          </div>
+        </div>
+        <p class="compare" id="compare-note"></p>
+      </section>
+
+      <section class="kpis" id="kpis" aria-label="Key numbers"></section>
+
+      <section class="row-2">
+        <article class="card summary">
+          <header class="card-h">
+            <h2>Executive summary</h2>
+            <button class="link-btn" data-action="copy-summary">Copy</button>
+          </header>
+          <p id="exec-summary" class="exec"></p>
+          <p class="fine">Written automatically from your data by the dashboard's insight engine, which runs in your browser.</p>
+        </article>
+        <article class="card">
+          <header class="card-h"><h2>Top performers</h2></header>
+          <ul class="insights good" id="top-list"></ul>
+        </article>
+        <article class="card">
+          <header class="card-h"><h2>Needs attention</h2><span class="count" id="attn-count"></span></header>
+          <ul class="insights" id="attn-list"></ul>
+        </article>
+      </section>
+
+      <section class="card trend-card">
+        <header class="card-h">
+          <h2 id="trend-title">Revenue by month</h2>
+          <button class="link-btn" data-toggle="trend">Table view</button>
+        </header>
+        <div class="chart" id="trend"></div>
+      </section>
+
+      <section class="row-3">
+        <article class="card">
+          <header class="card-h"><h2 id="region-title">By region</h2><button class="link-btn" data-toggle="region">Table view</button></header>
+          <div class="chart" id="region"></div>
+        </article>
+        <article class="card">
+          <header class="card-h"><h2 id="product-title">By product</h2><button class="link-btn" data-toggle="product">Table view</button></header>
+          <div class="chart" id="product"></div>
+        </article>
+      </section>
+
+      <section class="card">
+        <header class="card-h">
+          <h2 id="rep-title">By sales rep</h2>
+          <span class="legend-note" id="rep-legend"></span>
+          <button class="link-btn" data-toggle="rep">Table view</button>
+        </header>
+        <div class="chart" id="rep"></div>
+      </section>
+
+      <footer class="foot">
+        <span id="foot-info"></span>
+        <span>Sales Insights Dashboard · data processed locally · <a href="https://github.com/ajhoward96-ops/sales-insights-dashboard">source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="js/data.js?v=1"></script>
+  <script src="js/insights.js?v=1"></script>
+  <script src="js/charts.js?v=1"></script>
+  <script src="js/app.js?v=1"></script>
+</body>
+</html>
